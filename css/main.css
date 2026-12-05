@@ -873,6 +873,47 @@ a:focus-visible {
     font-size: 12px;
 }
 
+.maintenance-page {
+    display: flex;
+    min-height: 100vh;
+    flex-direction: column;
+}
+
+.maintenance-content {
+    display: grid;
+    width: min(760px, 100%);
+    flex: 1;
+    align-content: center;
+    margin: 0 auto;
+    padding: 48px 24px;
+}
+
+.maintenance-card {
+    padding: clamp(24px, 5vw, 48px);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--paper);
+    box-shadow: 0 3px 12px rgba(19, 41, 63, 0.06);
+}
+
+.maintenance-card h1 {
+    margin-bottom: 16px;
+}
+
+.maintenance-card > p:not(.eyebrow) {
+    color: #536477;
+    font-size: 15px;
+    line-height: 1.65;
+}
+
+.maintenance-card .maintenance-note {
+    margin: 24px 0 0;
+    padding-top: 18px;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 13px;
+}
+
 @media (min-width: 1200px) {
     .workspace {
         grid-template-columns: minmax(420px, 490px) minmax(0, 1fr);

@@ -1,6 +1,8 @@
 # CC Finder France
 
-CC Finder France determines the recommended RGF93 / Lambert CC9 zone from a point's latitude. It supports French address search, decimal or DMS coordinates, current-device location, and map selection. It is a static, framework-free website; Leaflet and OpenStreetMap provide the map, and the IGN Géoplateforme national geocoder provides address lookup.
+CC Finder France is temporarily suspended while its CC zone determination method is reviewed against authoritative sources. The public page does not load the app scripts or provide location search, current-location lookup, coordinate entry, map selection, CC recommendations, or exports.
+
+The previous latitude-based recommendation is not reliable for determining official cadastral CC assignments. Do not use prior app results for professional work. The app should only be re-enabled after its method has been established and validated.
 
 ## Project structure
 
@@ -36,10 +38,6 @@ Node.js 18 or later is recommended. Run:
 npm test
 ```
 
-## Method and limitations
+## Method status
 
-For latitudes from 41.5° to 50.5° N, the tool recommends the nearest integer latitude as the CC zone, with EPSG code `3900 + zone` (3942–3950). North of 50.5° N, up to the metropolitan France bound of 51.5° N, it recommends CC50 as the northernmost defined zone and flags the point as outside nominal CC9 coverage. Points outside the supported metropolitan France coordinate bounds do not receive a recommendation.
-
-The displayed linear distortion is the requested simplified educational estimate `3.1 × (latitude − parallel of origin)²` cm/km. It is not a substitute for projection scale-factor calculations. The standard parallels are 0.75° either side of the origin; true Lambert scale distortion is zero there, a behavior this simplified estimate does not model. Use official IGN algorithms for contractual, cadastral, or high-precision work.
-
-Address search uses the public IGN Géoplateforme geocoding endpoint (`data.geopf.fr`). Map tiles are © OpenStreetMap contributors.
+The CC-zone determination method is under review. The previous latitude heuristic and simplified distortion estimate must not be treated as official cadastral assignment or professional guidance. The interactive page remains disabled until an authoritative method and its limitations are documented and validated.
