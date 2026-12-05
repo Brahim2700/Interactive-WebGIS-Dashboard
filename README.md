@@ -38,7 +38,7 @@ npm test
 
 ## Method and limitations
 
-For latitudes from 41.5° to 50.5° N, the tool recommends the nearest integer latitude as the CC zone, with EPSG code `3900 + zone` (3942–3950). Latitude outside that interval is reported as outside nominal CC9 coverage. Points are checked against the requested metropolitan France coordinate bounds before a result is produced.
+For latitudes from 41.5° to 50.5° N, the tool recommends the nearest integer latitude as the CC zone, with EPSG code `3900 + zone` (3942–3950). North of 50.5° N, up to the metropolitan France bound of 51.5° N, it recommends CC50 as the northernmost defined zone and flags the point as outside nominal CC9 coverage. Points outside the supported metropolitan France coordinate bounds do not receive a recommendation.
 
 The displayed linear distortion is the requested simplified educational estimate `3.1 × (latitude − parallel of origin)²` cm/km. It is not a substitute for projection scale-factor calculations. The standard parallels are 0.75° either side of the origin; true Lambert scale distortion is zero there, a behavior this simplified estimate does not model. Use official IGN algorithms for contractual, cadastral, or high-precision work.
 

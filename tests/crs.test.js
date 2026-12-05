@@ -28,8 +28,15 @@ test("41.49° is outside nominal CC9 coverage", () => {
     assert.equal(getRecommendedCC(41.49), null);
 });
 
-test("50.51° is outside nominal CC9 coverage", () => {
-    assert.equal(getRecommendedCC(50.51), null);
+test("latitudes north of nominal CC50 coverage recommend the northernmost defined zone", () => {
+    assert.equal(getRecommendedCC(50.51), 50);
+    assert.equal(getRecommendedCC(50.63), 50);
+    assert.equal(getRecommendedCC(51.03), 50);
+    assert.equal(getRecommendedCC(51.5), 50);
+});
+
+test("latitude beyond metropolitan France bounds has no CC recommendation", () => {
+    assert.equal(getRecommendedCC(51.51), null);
 });
 
 test("the coverage endpoints remain assigned to an available CC zone", () => {

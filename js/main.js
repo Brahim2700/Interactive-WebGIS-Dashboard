@@ -3,6 +3,7 @@ import {
     estimateLinearDistortion,
     formatResult,
     getEpsgFromCC,
+    MAX_CC_LATITUDE,
     getRecommendedCC,
     getZoneLimits,
     isInMetropolitanFranceBounds,
@@ -144,6 +145,7 @@ function clearResult() {
     elements.resultContent.hidden = true;
     elements.boundaryNotice.hidden = true;
     elements.comparePanel.hidden = true;
+    elements.compareButton.hidden = false;
     elements.compareButton.setAttribute("aria-expanded", "false");
 }
 
@@ -191,15 +193,29 @@ function renderResult(result) {
     elements.distortionInterpretation.textContent = getDistortionLabel(result.linear_distortion_cm_per_km);
     const lowerBoundaryZone = Math.floor(result.latitude);
     const upperBoundaryZone = lowerBoundaryZone + 1;
-    const onBoundary = isZoneBoundary(result.latitude);
+    const outsideNominalCoverage = result.outside_nominal_coverage;
+    const nearNorthernLimit = result.latitude >= MAX_CC_LATITUDE - 0.05;
+    const onBoundary = !nearNorthernLimit && isZoneBoundary(result.latitude);
     const nearerNeighbor = result.latitude >= result.ccNumber ? result.ccNumber + 1 : result.ccNumber - 1;
-    elements.explanation.textContent = onBoundary
-        ? `The point is equally distant from the ${lowerBoundaryZone}° N and ${upperBoundaryZone}° N parallels of origin.`
-        : `The point is closer to the ${result.parallel_origin}° N parallel of origin than to the ${nearerNeighbor}° N parallel of origin.`;
-    const nearBoundary = Math.abs(result.latitude - (result.ccNumber - 0.5)) <= 0.05
-        || Math.abs(result.latitude - (result.ccNumber + 0.5)) <= 0.05;
+    elements.explanation.textContent = outsideNominalCoverage
+        ? "This point is north of CC50's nominal coverage. CC50 is the northernmost defined zone and the nearest available option."
+        : nearNorthernLimit
+            ? "This point is at or near the northern limit of CC50's nominal coverage. CC50 is the northernmost defined zone."
+            : onBoundary
+                ? `The point is equally distant from the ${lowerBoundaryZone}° N and ${upperBoundaryZone}° N parallels of origin.`
+                : `The point is closer to the ${result.parallel_origin}° N parallel of origin than to the ${nearerNeighbor}° N parallel of origin.`;
+    const nearBoundary = !nearNorthernLimit && (
+        Math.abs(result.latitude - (result.ccNumber - 0.5)) <= 0.05
+        || Math.abs(result.latitude - (result.ccNumber + 0.5)) <= 0.05
+    );
 
-    if (onBoundary) {
+    if (outsideNominalCoverage) {
+        elements.boundaryNotice.textContent = `This point is outside CC50's nominal northern limit of ${MAX_CC_LATITUDE.toFixed(1)}° N. CC50 is shown as the nearest available zone; check whether it is suitable for your project.`;
+        elements.boundaryNotice.hidden = false;
+    } else if (nearNorthernLimit) {
+        elements.boundaryNotice.textContent = `This point is at or near the northern limit of CC50's nominal coverage (${MAX_CC_LATITUDE.toFixed(1)}° N). CC50 is the northernmost defined zone; CC51 is not available.`;
+        elements.boundaryNotice.hidden = false;
+    } else if (onBoundary) {
         elements.boundaryNotice.textContent = `The point lies on the boundary between CC${lowerBoundaryZone} and CC${upperBoundaryZone}. Both systems are possible; choose the one that best covers the full project extent.`;
         elements.boundaryNotice.hidden = false;
     } else if (nearBoundary) {
@@ -209,9 +225,13 @@ function renderResult(result) {
         elements.boundaryNotice.hidden = true;
     }
 
-    buildComparePanel(result, lowerBoundaryZone, upperBoundaryZone);
-    elements.comparePanel.hidden = !(onBoundary || nearBoundary);
-    elements.compareButton.setAttribute("aria-expanded", String(!elements.comparePanel.hidden));
+    const canCompareZones = !nearNorthernLimit && (onBoundary || nearBoundary);
+    if (canCompareZones) {
+        buildComparePanel(result, lowerBoundaryZone, upperBoundaryZone);
+    }
+    elements.comparePanel.hidden = !canCompareZones;
+    elements.compareButton.hidden = nearNorthernLimit;
+    elements.compareButton.setAttribute("aria-expanded", String(canCompareZones));
 }
 
 function showOutsideCoverage(latitude, address = "", accuracy = null) {
@@ -275,8 +295,11 @@ function selectLocation({ latitude, longitude, inputType, address = "", accuracy
         crs_name: `RGF93 / CC${ccNumber}`,
         parallel_origin: ccNumber,
         zone_limits: zoneLimits,
+        outside_nominal_coverage: latitude > MAX_CC_LATITUDE,
         linear_distortion_cm_per_km: estimateLinearDistortion(latitude, ccNumber),
-        method: "Nearest integer latitude / nearest parallel of origin",
+        method: latitude >= MAX_CC_LATITUDE
+            ? "Nearest available zone at the northern CC50 limit"
+            : "Nearest integer latitude / nearest parallel of origin",
         note: IGN_NOTE
     };
 
@@ -462,6 +485,7 @@ function makeExportObject(result) {
         latitude: Number(result.latitude.toFixed(6)),
         longitude: Number(result.longitude.toFixed(6)),
         recommended_cc: result.recommended_cc,
+        ...(result.outside_nominal_coverage ? { outside_nominal_coverage: true } : {}),
         epsg: result.epsg,
         crs_name: result.crs_name,
         parallel_origin: result.parallel_origin,

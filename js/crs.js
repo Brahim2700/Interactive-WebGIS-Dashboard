@@ -56,7 +56,7 @@ export function dmsToDecimal(value, axis) {
 }
 
 export function getRecommendedCC(latitude) {
-    if (!Number.isFinite(latitude) || latitude < MIN_CC_LATITUDE || latitude > MAX_CC_LATITUDE) {
+    if (!Number.isFinite(latitude) || latitude < MIN_CC_LATITUDE || latitude > MAX_FRANCE_LATITUDE) {
         return null;
     }
     return Math.min(50, Math.max(42, Math.round(latitude)));
