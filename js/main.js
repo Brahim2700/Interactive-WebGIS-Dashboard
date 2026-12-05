@@ -44,6 +44,7 @@ const elements = {
 
 const OUTSIDE_FRANCE_MESSAGE = "CC9 projections apply to metropolitan France. For Corsica, use CC42. For French overseas territories, use the appropriate local projected coordinate systems.";
 const IGN_NOTE = "Simplified estimate. For official calculations, use IGN algorithms.";
+const MAX_LOCATION_ACCURACY_METERS = 5000;
 let currentResult = null;
 let requestId = 0;
 let toastTimer;
@@ -97,6 +98,9 @@ function locationHelpMessage(error) {
         return `Your phone could not determine a location.${embeddedHelp}`;
     }
     if (error.code === error.TIMEOUT) {
+        if (Number.isFinite(error.accuracy)) {
+            return `The only location received was too approximate (±${(error.accuracy / 1000).toFixed(1)} km), so it was not used. Turn on precise location/GPS and try again.${embeddedHelp}`;
+        }
         return `The phone did not return a location in time.${embeddedHelp}`;
     }
     return `Could not get your current location. ${error.message || ""}${embeddedHelp}`;
@@ -382,8 +386,15 @@ function locateCurrentPosition() {
     }
 
     const locationRequestId = ++requestId;
+    let bestAccuracy = null;
     elements.mapMessage.hidden = true;
-    setLocationStatus("Requesting your device location. Allow access if your browser asks. Keep this page open.", "pending");
+    const embeddedBrowserTip = isEmbeddedMobileBrowser()
+        ? " If this is Messenger, use ⋯ → Open in browser (Chrome) to let the full browser access GPS."
+        : "";
+    setLocationStatus(
+        `Requesting a fresh, accurate GPS fix. Keep this page open for up to 45 seconds.${embeddedBrowserTip}`,
+        "pending"
+    );
     for (const button of elements.locateButtons) {
         button.disabled = true;
         button.querySelector("span").textContent = "Finding your location…";
@@ -391,6 +402,19 @@ function locateCurrentPosition() {
 
     const handlePosition = ({ coords }) => {
         if (locationRequestId !== requestId) return;
+        if (!Number.isFinite(coords.accuracy) || coords.accuracy > MAX_LOCATION_ACCURACY_METERS) {
+            if (Number.isFinite(coords.accuracy) && (bestAccuracy === null || coords.accuracy < bestAccuracy)) {
+                bestAccuracy = coords.accuracy;
+            }
+            const accuracyMessage = Number.isFinite(coords.accuracy)
+                ? ` (±${(coords.accuracy / 1000).toFixed(1)} km)`
+                : "";
+            setLocationStatus(
+                `The device returned only an approximate location${accuracyMessage}. Waiting for a more accurate GPS fix.${embeddedBrowserTip}`,
+                "pending"
+            );
+            return;
+        }
         stopLocationWatch();
         resetLocateButtons();
         selectLocation({
@@ -401,53 +425,28 @@ function locateCurrentPosition() {
         });
     };
 
-    const startLiveLocationWatch = (initialError) => {
-        if (locationRequestId !== requestId) return;
-        if (initialError.code === initialError.PERMISSION_DENIED) {
-            finishLocationError(initialError, locationRequestId);
-            return;
-        }
-
-        const embeddedBrowserTip = isEmbeddedMobileBrowser()
-            ? " If this is Messenger, use ⋯ → Open in browser (Chrome) to let the full browser access GPS."
-            : "";
-        setLocationStatus(
-            `The quick lookup did not return a fix. Switching to live GPS; keep this page open for up to 45 seconds.${embeddedBrowserTip}`,
-            "pending"
+    try {
+        locationWatchId = navigator.geolocation.watchPosition(
+            handlePosition,
+            (error) => finishLocationError(
+                Number.isFinite(bestAccuracy) && error.code === error.TIMEOUT
+                    ? {
+                        code: error.code,
+                        TIMEOUT: error.TIMEOUT,
+                        accuracy: bestAccuracy,
+                        message: error.message
+                    }
+                    : error,
+                locationRequestId
+            ),
+            { enableHighAccuracy: true, timeout: 45000, maximumAge: 0 }
         );
-        try {
-            locationWatchId = navigator.geolocation.watchPosition(
-                handlePosition,
-                (error) => finishLocationError(error, locationRequestId),
-                { enableHighAccuracy: true, timeout: 45000, maximumAge: 30000 }
-            );
-            locationWatchTimer = window.setTimeout(() => {
-                finishLocationError(
-                    { code: 3, TIMEOUT: 3, message: "Live GPS timed out." },
-                    locationRequestId
-                );
-            }, 47000);
-        } catch (error) {
+        locationWatchTimer = window.setTimeout(() => {
             finishLocationError(
-                { code: 2, POSITION_UNAVAILABLE: 2, message: error.message },
+                { code: 3, TIMEOUT: 3, accuracy: bestAccuracy },
                 locationRequestId
             );
-        }
-    };
-
-    if (isEmbeddedMobileBrowser()) {
-        setLocationStatus(
-            "Messenger's in-app browser may block GPS. If it does not find you, tap ⋯ at the top and choose Open in browser (Chrome).",
-            "pending"
-        );
-    }
-
-    try {
-        navigator.geolocation.getCurrentPosition(
-            handlePosition,
-            startLiveLocationWatch,
-            { enableHighAccuracy: false, timeout: 12000, maximumAge: 60000 }
-        );
+        }, 47000);
     } catch (error) {
         finishLocationError(
             { code: 2, POSITION_UNAVAILABLE: 2, message: error.message },
