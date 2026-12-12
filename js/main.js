@@ -1,13 +1,7 @@
 import {
     dmsToDecimal,
-    estimateLinearDistortion,
     formatResult,
-    getEpsgFromCC,
-    MAX_CC_LATITUDE,
-    getRecommendedCC,
-    getZoneLimits,
-    isInMetropolitanFranceBounds,
-    isZoneBoundary
+    isInMetropolitanFranceBounds
 } from "./crs.js";
 
 const elements = {
@@ -43,9 +37,9 @@ const elements = {
     toast: document.getElementById("toast")
 };
 
-const OUTSIDE_FRANCE_MESSAGE = "CC9 projections apply to metropolitan France. For Corsica, use CC42. For French overseas territories, use the appropriate local projected coordinate systems.";
-const IGN_NOTE = "Simplified estimate. For official calculations, use IGN algorithms.";
+const OUTSIDE_FRANCE_MESSAGE = "The CC42–CC50 Lambert systems cover metropolitan France only. Use the appropriate projected CRS for overseas territories.";
 const MAX_LOCATION_ACCURACY_METERS = 5000;
+const PROJECTION_API_URL = "/api/optimize";
 let currentResult = null;
 let requestId = 0;
 let toastTimer;
@@ -153,31 +147,6 @@ function formatDegrees(value, directionPositive, directionNegative) {
     return `${Math.abs(value).toFixed(6)}° ${value < 0 ? directionNegative : directionPositive}`;
 }
 
-function getDistortionLabel(distortion) {
-    if (distortion < 1) return "Very low distortion";
-    if (distortion < 2) return "Low distortion";
-    if (distortion < 4) return "Moderate distortion";
-    return "Distortion should be checked for long linear projects";
-}
-
-function zoneCardHtml(zone, latitude, recommendedZone) {
-    const distortion = estimateLinearDistortion(latitude, zone);
-    const supported = zone >= 42 && zone <= 50;
-    const limits = supported ? getZoneLimits(zone) : null;
-    return `<article class="compare-zone${zone === recommendedZone ? " recommended" : ""}">
-        <h3>CC${zone}${zone === recommendedZone ? " · recommended" : ""}</h3>
-        <p>Latitude difference: ${(latitude - zone).toFixed(3)}°</p>
-        <p>Estimated distortion: ${distortion.toFixed(2)} cm/km</p>
-        <p>${supported ? `EPSG:${getEpsgFromCC(zone)} · ${limits.south.toFixed(1)}°–${limits.north.toFixed(1)}° N` : "Outside the defined CC42–CC50 zones"}</p>
-    </article>`;
-}
-
-function buildComparePanel(result, lowerZone, upperZone) {
-    elements.comparePanel.innerHTML = `${zoneCardHtml(lowerZone, result.latitude, result.ccNumber)}
-        ${zoneCardHtml(upperZone, result.latitude, result.ccNumber)}
-        <p class="compare-conclusion">Final recommendation: ${result.crs_name} (EPSG:${result.epsg}), based on the nearest parallel of origin.</p>`;
-}
-
 function renderResult(result) {
     currentResult = result;
     elements.emptyResult.hidden = true;
@@ -188,66 +157,49 @@ function renderResult(result) {
     elements.latitude.textContent = formatDegrees(result.latitude, "N", "S");
     elements.longitude.textContent = formatDegrees(result.longitude, "E", "W");
     elements.parallelOrigin.textContent = `${result.parallel_origin}° N`;
-    elements.zoneLimits.textContent = `${result.zone_limits.south.toFixed(1)}°–${result.zone_limits.north.toFixed(1)}° N`;
-    elements.distortionValue.textContent = result.linear_distortion_cm_per_km.toFixed(2);
-    elements.distortionInterpretation.textContent = getDistortionLabel(result.linear_distortion_cm_per_km);
-    const lowerBoundaryZone = Math.floor(result.latitude);
-    const upperBoundaryZone = lowerBoundaryZone + 1;
-    const outsideNominalCoverage = result.outside_nominal_coverage;
-    const nearNorthernLimit = result.latitude >= MAX_CC_LATITUDE - 0.05;
-    const onBoundary = !nearNorthernLimit && isZoneBoundary(result.latitude);
-    const nearerNeighbor = result.latitude >= result.ccNumber ? result.ccNumber + 1 : result.ccNumber - 1;
-    elements.explanation.textContent = outsideNominalCoverage
-        ? "This point is north of CC50's nominal coverage. CC50 is the northernmost defined zone and the nearest available option."
-        : nearNorthernLimit
-            ? "This point is at or near the northern limit of CC50's nominal coverage. CC50 is the northernmost defined zone."
-            : onBoundary
-                ? `The point is equally distant from the ${lowerBoundaryZone}° N and ${upperBoundaryZone}° N parallels of origin.`
-                : `The point is closer to the ${result.parallel_origin}° N parallel of origin than to the ${nearerNeighbor}° N parallel of origin.`;
-    const nearBoundary = !nearNorthernLimit && (
-        Math.abs(result.latitude - (result.ccNumber - 0.5)) <= 0.05
-        || Math.abs(result.latitude - (result.ccNumber + 0.5)) <= 0.05
-    );
+    const area = result.selected_candidate.area_of_use;
+    const west = `${Math.abs(area.west_longitude).toFixed(2)}° ${area.west_longitude < 0 ? "W" : "E"}`;
+    const east = `${Math.abs(area.east_longitude).toFixed(2)}° ${area.east_longitude < 0 ? "W" : "E"}`;
+    elements.zoneLimits.textContent = `${area.south_latitude.toFixed(2)}°–${area.north_latitude.toFixed(2)}° N; ${west}–${east}`;
+    elements.distortionValue.textContent = `${result.distortion_cm_per_km.toFixed(4)} / ${result.absolute_distortion_cm_per_km.toFixed(4)}`;
+    elements.distortionInterpretation.textContent = result.distortion_ppm >= 0 ? "Scale expansion" : "Scale contraction";
+    elements.explanation.textContent = result.engine.selection.selection_reason;
+    const coordinates = result.engine.coordinates;
+    const metrics = result.selected_candidate.point_results[0];
+    const accuracy = coordinates.transformation.accuracy_m === null
+        ? "accuracy not published"
+        : `accuracy ±${coordinates.transformation.accuracy_m} m`;
+    elements.boundaryNotice.textContent = `Projection scale ${metrics.projection_scale.toFixed(10)}; elevation factor ${metrics.elevation_factor.toFixed(10)}; combined scale ${metrics.combined_scale.toFixed(10)}. Local maximum projection distortion: ${metrics.projection_max_distortion_ppm.toFixed(6)} ppm. Grid coordinates: E ${coordinates.easting.toFixed(3)} m, N ${coordinates.northing.toFixed(3)} m (${coordinates.target_crs}). Coordinate operation: ${coordinates.transformation.operation || "not published"}; ${accuracy}.`;
+    elements.boundaryNotice.hidden = false;
 
-    if (outsideNominalCoverage) {
-        elements.boundaryNotice.textContent = `This point is outside CC50's nominal northern limit of ${MAX_CC_LATITUDE.toFixed(1)}° N. CC50 is shown as the nearest available zone; check whether it is suitable for your project.`;
-        elements.boundaryNotice.hidden = false;
-    } else if (nearNorthernLimit) {
-        elements.boundaryNotice.textContent = `This point is at or near the northern limit of CC50's nominal coverage (${MAX_CC_LATITUDE.toFixed(1)}° N). CC50 is the northernmost defined zone; CC51 is not available.`;
-        elements.boundaryNotice.hidden = false;
-    } else if (onBoundary) {
-        elements.boundaryNotice.textContent = `The point lies on the boundary between CC${lowerBoundaryZone} and CC${upperBoundaryZone}. Both systems are possible; choose the one that best covers the full project extent.`;
-        elements.boundaryNotice.hidden = false;
-    } else if (nearBoundary) {
-        elements.boundaryNotice.textContent = "Point is close to a zone boundary. Check the estimated linear distortion for both candidate CC zones.";
-        elements.boundaryNotice.hidden = false;
-    } else {
-        elements.boundaryNotice.hidden = true;
+    const candidates = result.engine.candidates.filter((candidate) => candidate.valid_area);
+    elements.comparePanel.replaceChildren();
+    for (const candidate of candidates) {
+        const article = document.createElement("article");
+        article.className = `compare-zone${candidate.epsg === result.engine.selection.epsg ? " recommended" : ""}`;
+        const heading = document.createElement("h3");
+        heading.textContent = `${candidate.name}${candidate.epsg === result.engine.selection.epsg ? " · selected" : ""}`;
+        const score = document.createElement("p");
+        score.textContent = `Optimization score: ${candidate.optimization_score_ppm.toFixed(6)} ppm`;
+        const difference = document.createElement("p");
+        difference.textContent = `Difference from best: ${candidate.difference_from_best_ppm.toFixed(6)} ppm`;
+        const distortion = document.createElement("p");
+        const selectedPoint = candidate.point_results[0];
+        distortion.textContent = `Signed distortion: ${selectedPoint.distortion_ppm.toFixed(6)} ppm`;
+        article.append(heading, score, difference, distortion);
+        elements.comparePanel.append(article);
     }
-
-    const canCompareZones = !nearNorthernLimit && (onBoundary || nearBoundary);
-    if (canCompareZones) {
-        buildComparePanel(result, lowerBoundaryZone, upperBoundaryZone);
-    }
-    elements.comparePanel.hidden = !canCompareZones;
-    elements.compareButton.hidden = nearNorthernLimit;
-    elements.compareButton.setAttribute("aria-expanded", String(canCompareZones));
+    elements.comparePanel.hidden = true;
+    elements.compareButton.hidden = candidates.length < 2;
+    elements.compareButton.setAttribute("aria-expanded", "false");
 }
 
-function showOutsideCoverage(latitude, address = "", accuracy = null) {
-    clearResult();
-    const message = `Latitude ${latitude.toFixed(5)}° is outside the nominal coverage of the CC42–CC50 zones (41.5°–50.5° N).`;
-    showMapMessage(message);
-    if (accuracy !== null) {
-        setLocationStatus(`Location found (±${Math.round(accuracy)} m), but it is outside CC9 coverage. ${message}`, "error");
-    }
-    if (address) elements.addressInput.value = address;
-}
-
-function selectLocation({ latitude, longitude, inputType, address = "", accuracy = null }) {
+async function selectLocation({ latitude, longitude, inputType, address = "", accuracy = null }) {
     requestId += 1;
+    const selectionRequestId = requestId;
     stopLocationWatch();
     resetLocateButtons();
+    elements.addressForm.querySelector('button[type="submit"]').disabled = false;
     elements.mapMessage.hidden = true;
     elements.addressSuggestions.hidden = true;
 
@@ -276,39 +228,62 @@ function selectLocation({ latitude, longitude, inputType, address = "", accuracy
         return;
     }
 
-    const ccNumber = getRecommendedCC(latitude);
-    if (ccNumber === null) {
-        showOutsideCoverage(latitude, address, accuracy);
-        return;
-    }
-
-    const zoneLimits = getZoneLimits(ccNumber);
-    const result = {
-        input_type: inputType,
-        ...(address ? { address } : {}),
-        latitude,
-        longitude,
-        ccNumber,
-        cc_name: `CC${ccNumber}`,
-        recommended_cc: `CC${ccNumber}`,
-        epsg: getEpsgFromCC(ccNumber),
-        crs_name: `RGF93 / CC${ccNumber}`,
-        parallel_origin: ccNumber,
-        zone_limits: zoneLimits,
-        outside_nominal_coverage: latitude > MAX_CC_LATITUDE,
-        linear_distortion_cm_per_km: estimateLinearDistortion(latitude, ccNumber),
-        method: latitude >= MAX_CC_LATITUDE
-            ? "Nearest available zone at the northern CC50 limit"
-            : "Nearest integer latitude / nearest parallel of origin",
-        note: IGN_NOTE
-    };
-
-    if (address) elements.addressInput.value = address;
-    renderResult(result);
-    if (inputType === "gps") {
-        elements.latitudeInput.value = latitude.toFixed(6);
-        elements.longitudeInput.value = longitude.toFixed(6);
-        setLocationStatus(`Location found (±${Math.round(accuracy ?? 0)} m). Recommended projection: CC${ccNumber}, EPSG:${result.epsg}.`, "success");
+    clearResult();
+    showMapMessage("Checking official EPSG areas and calculating local distortion…");
+    try {
+        const response = await fetch(PROJECTION_API_URL, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+                source_crs: "EPSG:4326",
+                points: [{ latitude, longitude }],
+                optimization_method: "MINIMAX",
+                elevation_correction: false
+            })
+        });
+        const payload = await response.json();
+        if (!response.ok) {
+            throw new Error(payload.detail || `Projection service failed with HTTP ${response.status}.`);
+        }
+        if (selectionRequestId !== requestId) return;
+        const selectedCandidate = payload.candidates.find((candidate) => candidate.epsg === payload.selection.epsg);
+        const metrics = selectedCandidate?.point_results[0];
+        if (!selectedCandidate || !metrics) {
+            throw new Error("The projection service returned an incomplete selection.");
+        }
+        const ccNumber = Number(payload.selection.epsg.slice(5)) - 3900;
+        const result = {
+            input_type: inputType,
+            ...(address ? { address } : {}),
+            latitude: payload.input.points[0].latitude,
+            longitude: payload.input.points[0].longitude,
+            ccNumber,
+            cc_name: selectedCandidate.name,
+            epsg: Number(payload.selection.epsg.slice(5)),
+            crs_name: selectedCandidate.crs_name,
+            parallel_origin: selectedCandidate.parallel_origin,
+            selected_candidate: selectedCandidate,
+            distortion_ppm: metrics.distortion_ppm,
+            absolute_distortion_ppm: metrics.absolute_distortion_ppm,
+            distortion_cm_per_km: metrics.distortion_cm_per_km,
+            absolute_distortion_cm_per_km: metrics.absolute_distortion_ppm / 10,
+            engine: payload
+        };
+        if (address) elements.addressInput.value = address;
+        renderResult(result);
+        elements.mapMessage.hidden = true;
+        if (inputType === "gps") {
+            elements.latitudeInput.value = latitude.toFixed(6);
+            elements.longitudeInput.value = longitude.toFixed(6);
+            setLocationStatus(`Location found (±${Math.round(accuracy ?? 0)} m). Recommended projection: ${selectedCandidate.name}, ${payload.selection.epsg}.`, "success");
+        }
+    } catch (error) {
+        if (selectionRequestId !== requestId) return;
+        clearResult();
+        showMapMessage(`Projection calculation failed. ${error.message}`);
+        if (inputType === "gps") {
+            setLocationStatus(`Location found, but projection calculation failed. ${error.message}`, "error");
+        }
     }
 }
 
@@ -482,17 +457,13 @@ function makeExportObject(result) {
     return {
         input_type: result.input_type,
         ...(result.address ? { address: result.address } : {}),
-        latitude: Number(result.latitude.toFixed(6)),
-        longitude: Number(result.longitude.toFixed(6)),
-        recommended_cc: result.recommended_cc,
-        ...(result.outside_nominal_coverage ? { outside_nominal_coverage: true } : {}),
-        epsg: result.epsg,
-        crs_name: result.crs_name,
-        parallel_origin: result.parallel_origin,
-        zone_limits: result.zone_limits,
-        linear_distortion_cm_per_km: Number(result.linear_distortion_cm_per_km.toFixed(2)),
-        method: result.method,
-        note: result.note
+        ...result.engine,
+        selected_distortion: {
+            signed_ppm: result.distortion_ppm,
+            absolute_ppm: result.absolute_distortion_ppm,
+            signed_cm_per_km: result.distortion_cm_per_km,
+            absolute_cm_per_km: result.absolute_distortion_cm_per_km
+        }
     };
 }
 
@@ -515,14 +486,45 @@ function exportJson() {
 
 function exportCsv() {
     if (!currentResult) return;
-    const result = makeExportObject(currentResult);
-    const row = {
-        ...result,
-        zone_limits: JSON.stringify(result.zone_limits)
-    };
-    const fields = Object.keys(row);
     const escapeCsv = (value) => `"${String(value).replace(/"/g, '""')}"`;
-    downloadFile("cc-finder-result.csv", `${fields.map(escapeCsv).join(",")}\r\n${fields.map((field) => escapeCsv(row[field])).join(",")}\r\n`, "text/csv;charset=utf-8");
+    const fields = [
+        "latitude", "longitude", "source_crs", "candidate", "epsg", "valid_area", "selected",
+        "projection_scale", "elevation_factor", "combined_scale", "distortion_ppm",
+        "absolute_distortion_ppm", "distortion_mm_per_km", "distortion_cm_per_km",
+        "optimization_score_ppm", "difference_from_best_ppm", "easting", "northing",
+        "transformation_accuracy_m"
+    ];
+    const rows = currentResult.engine.candidates.flatMap((candidate) =>
+        currentResult.engine.input.points.map((inputPoint, index) => {
+            const point = candidate.point_results[index];
+            return [
+                inputPoint.latitude,
+                inputPoint.longitude,
+                currentResult.engine.input.source_crs,
+                candidate.name,
+                candidate.epsg,
+                candidate.valid_area,
+                candidate.epsg === currentResult.engine.selection.epsg,
+                point?.projection_scale,
+                point?.elevation_factor,
+                point?.combined_scale,
+                point?.distortion_ppm,
+                point?.absolute_distortion_ppm,
+                point?.distortion_mm_per_km,
+                point?.distortion_cm_per_km,
+                candidate.optimization_score_ppm,
+                candidate.difference_from_best_ppm,
+                point?.easting,
+                point?.northing,
+                candidate.transformation.accuracy_m
+            ];
+        })
+    );
+    const csv = [
+        fields.map(escapeCsv).join(","),
+        ...rows.map((row) => row.map((value) => escapeCsv(value ?? "")).join(","))
+    ].join("\r\n");
+    downloadFile("cc-finder-result.csv", `${csv}\r\n`, "text/csv;charset=utf-8");
 }
 
 async function copyResult() {

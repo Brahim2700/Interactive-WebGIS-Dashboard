@@ -1,5 +1,3 @@
-export const MIN_CC_LATITUDE = 41.5;
-export const MAX_CC_LATITUDE = 50.5;
 export const MIN_FRANCE_LATITUDE = 41;
 export const MAX_FRANCE_LATITUDE = 51.5;
 export const MIN_FRANCE_LONGITUDE = -5.5;
@@ -55,35 +53,11 @@ export function dmsToDecimal(value, axis) {
     return result;
 }
 
-export function getRecommendedCC(latitude) {
-    if (!Number.isFinite(latitude) || latitude < MIN_CC_LATITUDE || latitude > MAX_FRANCE_LATITUDE) {
-        return null;
-    }
-    return Math.min(50, Math.max(42, Math.round(latitude)));
-}
-
 export function getEpsgFromCC(ccNumber) {
     if (!Number.isInteger(ccNumber) || ccNumber < 42 || ccNumber > 50) {
         throw new RangeError("CC zone must be an integer from 42 to 50.");
     }
     return 3900 + ccNumber;
-}
-
-export function getZoneLimits(ccNumber) {
-    if (!Number.isInteger(ccNumber) || ccNumber < 42 || ccNumber > 50) {
-        throw new RangeError("CC zone must be an integer from 42 to 50.");
-    }
-    return {
-        south: ccNumber - 0.5,
-        north: ccNumber + 0.5
-    };
-}
-
-export function estimateLinearDistortion(latitude, ccNumber) {
-    if (!Number.isFinite(latitude) || !Number.isInteger(ccNumber)) {
-        throw new TypeError("Latitude and CC zone must be valid numbers.");
-    }
-    return 3.1 * (latitude - ccNumber) ** 2;
 }
 
 export function isInMetropolitanFranceBounds(latitude, longitude) {
@@ -95,18 +69,26 @@ export function isInMetropolitanFranceBounds(latitude, longitude) {
         && longitude <= MAX_FRANCE_LONGITUDE;
 }
 
-export function isZoneBoundary(latitude) {
-    return Math.abs((latitude - Math.floor(latitude)) - 0.5) < 1e-9;
-}
-
 export function formatResult(result) {
     const latitudeDirection = result.latitude < 0 ? "S" : "N";
     const longitudeDirection = result.longitude < 0 ? "W" : "E";
+    const candidate = result.selected_candidate;
+    const coordinates = result.engine.coordinates;
+    const metrics = candidate.point_results[0];
+    const accuracy = coordinates.transformation.accuracy_m === null
+        ? "not published by PROJ"
+        : `${coordinates.transformation.accuracy_m} m`;
     return [
         `${result.crs_name} — EPSG:${result.epsg}`,
         `Latitude: ${Math.abs(result.latitude).toFixed(6)}° ${latitudeDirection}`,
         `Longitude: ${Math.abs(result.longitude).toFixed(6)}° ${longitudeDirection}`,
         `Parallel of origin: ${result.parallel_origin}° N`,
-        `Estimated linear distortion: ${result.linear_distortion_cm_per_km.toFixed(2)} cm/km`
+        `Grid coordinates: E ${coordinates.easting.toFixed(3)} m, N ${coordinates.northing.toFixed(3)} m`,
+        `Projection scale: ${metrics.projection_scale.toFixed(10)}`,
+        `Elevation factor: ${metrics.elevation_factor.toFixed(10)}`,
+        `Combined scale: ${metrics.combined_scale.toFixed(10)}`,
+        `Linear distortion: ${result.distortion_cm_per_km.toFixed(4)} cm/km signed; ${result.absolute_distortion_cm_per_km.toFixed(4)} cm/km absolute`,
+        `Coordinate operation accuracy: ${accuracy}`,
+        result.engine.selection.selection_reason
     ].join("\n");
 }
