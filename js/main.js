@@ -39,7 +39,7 @@ const elements = {
 
 const OUTSIDE_FRANCE_MESSAGE = "The CC42–CC50 Lambert systems cover metropolitan France only. Use the appropriate projected CRS for overseas territories.";
 const MAX_LOCATION_ACCURACY_METERS = 5000;
-const PROJECTION_API_URL = "/api/optimize";
+const PROJECTION_API_URL = document.querySelector('meta[name="cc-finder-api-url"]')?.content || "/api/optimize";
 let currentResult = null;
 let requestId = 0;
 let toastTimer;
@@ -241,6 +241,13 @@ async function selectLocation({ latitude, longitude, inputType, address = "", ac
                 elevation_correction: false
             })
         });
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.toLowerCase().includes("json")) {
+            throw new Error(
+                `The projection API returned ${contentType || "an unknown content type"} (HTTP ${response.status}) instead of JSON. ` +
+                "This usually means the app is on a static host or the PROJ API is not running. Start the app with `python -m uvicorn backend.app:app --reload`."
+            );
+        }
         const payload = await response.json();
         if (!response.ok) {
             throw new Error(payload.detail || `Projection service failed with HTTP ${response.status}.`);
