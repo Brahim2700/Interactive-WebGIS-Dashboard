@@ -824,13 +824,14 @@ a:focus-visible {
 
 .map-message {
     position: absolute;
-    z-index: 600;
-    top: 14px;
-    left: 50%;
-    width: max-content;
-    max-width: calc(100% - 28px);
+    z-index: 800;
+    top: 10px;
+    right: 12px;
+    left: 56px;
+    width: fit-content;
+    max-width: calc(100% - 68px);
+    margin: 0 auto;
     padding: 9px 12px;
-    transform: translateX(-50%);
     border: 1px solid #ebd6a9;
     border-radius: 5px;
     color: #785114;
