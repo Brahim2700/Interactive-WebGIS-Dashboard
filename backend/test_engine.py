@@ -23,18 +23,47 @@ class ProjectionEngineTests(unittest.TestCase):
                 self.assertTrue(candidate["valid_area"])
                 self.assertTrue(candidate["point_results"][0]["projection_scale"] > 0)
 
-    def test_specified_cities_are_inside_at_least_one_epsg_area(self):
-        locations = (
-            (45.7640, 4.8357),
-            (46.3060, 4.8280),
-            (48.8566, 2.3522),
-            (43.2965, 5.3698),
-            (44.8378, -0.5792),
+    def test_specified_cities_select_minimum_distortion_cc_zone(self):
+        expected = (
+            ("Lyon", 45.7640, 4.8357, "CC45", "EPSG:3945"),
+            ("Macon", 46.3060, 4.8280, "CC47", "EPSG:3947"),
+            ("Paris", 48.8566, 2.3522, "CC48", "EPSG:3948"),
+            ("Marseille", 43.2965, 5.3698, "CC44", "EPSG:3944"),
+            ("Bordeaux", 44.8378, -0.5792, "CC44", "EPSG:3944"),
         )
-        for latitude, longitude in locations:
-            with self.subTest(latitude=latitude, longitude=longitude):
+        for city, latitude, longitude, expected_name, expected_epsg in expected:
+            with self.subTest(city=city):
                 result = self.optimize(latitude, longitude)
+                self.assertEqual(result["selection"]["optimal_projection"], expected_name)
+                self.assertEqual(result["selection"]["epsg"], expected_epsg)
                 self.assertTrue(any(candidate["valid_area"] for candidate in result["candidates"]))
+
+    def test_macon_overlapping_zone_cc47_beats_cc46_by_scale_distortion(self):
+        result = self.optimize(46.3060, 4.8280)
+        by_name = {candidate["name"]: candidate for candidate in result["candidates"]}
+        self.assertTrue(by_name["CC46"]["valid_area"])
+        self.assertTrue(by_name["CC47"]["valid_area"])
+        self.assertLess(
+            by_name["CC47"]["absolute_distortion_ppm"],
+            by_name["CC46"]["absolute_distortion_ppm"],
+        )
+        self.assertIn("CC46", result["selection"]["selection_reason"])
+
+    def test_multipoint_mean_absolute_and_minimax_are_supported(self):
+        points = [
+            PointInput(latitude=46.1, longitude=4.8),
+            PointInput(latitude=46.3060, longitude=4.8280),
+            PointInput(latitude=46.8, longitude=4.9),
+        ]
+        for method in ("MINIMAX", "RMS", "MEAN_ABSOLUTE"):
+            with self.subTest(method=method):
+                result = optimize_projection(
+                    source_crs_code="EPSG:4171",
+                    points=points,
+                    optimization_method=method,
+                )
+                self.assertEqual(result["selection"]["optimization_method"], method)
+                self.assertIn(result["selection"]["optimal_projection"], {"CC46", "CC47"})
 
     def test_epsg_area_boundaries_keep_both_adjacent_candidates(self):
         result = self.optimize(46.0, 4.8)

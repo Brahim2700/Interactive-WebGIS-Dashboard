@@ -146,8 +146,11 @@ def _point_metrics(
         "distortion_ppm": worst_direction["distortion_ppm"],
         "absolute_distortion_ppm": abs(worst_direction["distortion_ppm"]),
         "distortion_mm_per_km": worst_direction["distortion_ppm"],
+        "absolute_distortion_mm_per_km": abs(worst_direction["distortion_ppm"]),
         "distortion_cm_per_km": worst_direction["distortion_ppm"] / 10,
+        "absolute_distortion_cm_per_km": abs(worst_direction["distortion_ppm"]) / 10,
         "distortion_percent": worst_direction["distortion_ppm"] / 10_000,
+        "absolute_distortion_percent": abs(worst_direction["distortion_ppm"]) / 10_000,
         "directional_factors": directional,
     }
 
@@ -282,11 +285,25 @@ def optimize_projection(
         f" {len(tied)} candidates were within {tie_tolerance_ppm:g} ppm; the lowest EPSG code was chosen deterministically."
         if len(tied) > 1 else ""
     )
+    other_candidates = sorted(
+        (candidate for candidate in valid_candidates if candidate["epsg"] != selected["epsg"]),
+        key=lambda candidate: (candidate["optimization_score_ppm"], int(candidate["epsg"].split(":")[1])),
+    )
+    overlap_note = ""
+    if other_candidates:
+        runner_up = other_candidates[0]
+        overlap_note = (
+            f" Overlapping valid candidate {runner_up['name']} ({runner_up['epsg']}) has "
+            f"{runner_up['optimization_score_ppm']:.4f} ppm (+{runner_up['difference_from_best_ppm']:.4f} ppm higher)."
+        )
+    criterion_label = (
+        "single-point" if len(points) == 1 else optimization_method
+    )
     explanation = (
-        f"Selected {selected['name']} because it has the lowest {optimization_method} absolute "
+        f"Selected {selected['name']} because it has the lowest {criterion_label} absolute "
         f"{'combined' if elevation_correction else 'projection'} distortion across {len(points)} point(s) "
-        f"({selected['optimization_score_ppm']:.6f} ppm). Its position(s) are within the official EPSG area of use. "
-        f"{accuracy_note}{tie_note}"
+        f"({selected['optimization_score_ppm']:.6f} ppm). Its position(s) are within the official EPSG area of use."
+        f"{overlap_note} {accuracy_note}{tie_note}"
     )
     if maximum_distortion_ppm is not None:
         threshold_result = "within" if selected["optimization_score_ppm"] <= maximum_distortion_ppm else "exceeds"

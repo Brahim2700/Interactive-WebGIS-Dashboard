@@ -161,7 +161,8 @@ function renderResult(result) {
     const west = `${Math.abs(area.west_longitude).toFixed(2)}° ${area.west_longitude < 0 ? "W" : "E"}`;
     const east = `${Math.abs(area.east_longitude).toFixed(2)}° ${area.east_longitude < 0 ? "W" : "E"}`;
     elements.zoneLimits.textContent = `${area.south_latitude.toFixed(2)}°–${area.north_latitude.toFixed(2)}° N; ${west}–${east}`;
-    elements.distortionValue.textContent = `${result.distortion_cm_per_km.toFixed(4)} / ${result.absolute_distortion_cm_per_km.toFixed(4)}`;
+    const signedCm = `${result.distortion_cm_per_km >= 0 ? "+" : ""}${result.distortion_cm_per_km.toFixed(4)}`;
+    elements.distortionValue.textContent = `${signedCm} / ${result.absolute_distortion_cm_per_km.toFixed(4)}`;
     elements.distortionInterpretation.textContent = result.distortion_ppm >= 0 ? "Scale expansion" : "Scale contraction";
     elements.explanation.textContent = result.engine.selection.selection_reason;
     const coordinates = result.engine.coordinates;
@@ -169,7 +170,9 @@ function renderResult(result) {
     const accuracy = coordinates.transformation.accuracy_m === null
         ? "accuracy not published"
         : `accuracy ±${coordinates.transformation.accuracy_m} m`;
-    elements.boundaryNotice.textContent = `Projection scale ${metrics.projection_scale.toFixed(10)}; elevation factor ${metrics.elevation_factor.toFixed(10)}; combined scale ${metrics.combined_scale.toFixed(10)}. Local maximum projection distortion: ${metrics.projection_max_distortion_ppm.toFixed(6)} ppm. Grid coordinates: E ${coordinates.easting.toFixed(3)} m, N ${coordinates.northing.toFixed(3)} m (${coordinates.target_crs}). Coordinate operation: ${coordinates.transformation.operation || "not published"}; ${accuracy}.`;
+    const signedPpm = `${metrics.distortion_ppm >= 0 ? "+" : ""}${metrics.distortion_ppm.toFixed(4)}`;
+    const signedPct = `${metrics.distortion_percent >= 0 ? "+" : ""}${metrics.distortion_percent.toFixed(6)}`;
+    elements.boundaryNotice.textContent = `Projection scale ${metrics.projection_scale.toFixed(10)}; elevation factor ${metrics.elevation_factor.toFixed(10)}; combined scale ${metrics.combined_scale.toFixed(10)}. Distortion: ${signedPpm} ppm (${signedPpm} mm/km, ${signedPct}%). Grid coordinates: E ${coordinates.easting.toFixed(3)} m, N ${coordinates.northing.toFixed(3)} m (${coordinates.target_crs}). Coordinate operation: ${coordinates.transformation.operation || "not published"}; ${accuracy}.`;
     elements.boundaryNotice.hidden = false;
 
     const candidates = result.engine.candidates.filter((candidate) => candidate.valid_area);
