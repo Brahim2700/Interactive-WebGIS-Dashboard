@@ -12,8 +12,10 @@ from .engine import PointInput, optimize_projection
 
 ROOT = Path(__file__).resolve().parent.parent
 app = FastAPI(title="CC Finder France PROJ API", version="1.0.0")
-app.mount("/js", StaticFiles(directory=ROOT / "js"), name="js")
-app.mount("/css", StaticFiles(directory=ROOT / "css"), name="css")
+if (ROOT / "js").is_dir():
+    app.mount("/js", StaticFiles(directory=ROOT / "js"), name="js")
+if (ROOT / "css").is_dir():
+    app.mount("/css", StaticFiles(directory=ROOT / "css"), name="css")
 
 
 class PointModel(BaseModel):
