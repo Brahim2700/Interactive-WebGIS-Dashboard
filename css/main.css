@@ -764,6 +764,52 @@ a:focus-visible {
     font-size: 10px;
 }
 
+.map-toolbar-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 10px;
+}
+
+.map-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 9px;
+    border: 1px solid #d4dde5;
+    border-radius: 5px;
+    color: #42566a;
+    background: #fff;
+    font-size: 10px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.map-toggle:hover {
+    border-color: #b7c6d4;
+    background: #f7fafc;
+}
+
+.map-toggle.is-active {
+    border-color: rgba(185, 43, 39, 0.35);
+    color: #8f2320;
+    background: #fdf3f2;
+}
+
+.map-toggle-swatch {
+    display: inline-block;
+    width: 12px;
+    height: 2px;
+    border-radius: 2px;
+    background: #9aa7b4;
+}
+
+.map-toggle.is-active .map-toggle-swatch {
+    background: #c0392b;
+}
+
 .coordinate-system {
     padding-top: 2px;
     color: #83909e;
@@ -841,10 +887,61 @@ a:focus-visible {
     line-height: 1.5;
 }
 
+.cc-parallel-icon {
+    pointer-events: none;
+}
+
+.cc-parallel-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 1px 6px;
+    border: 1px solid rgba(192, 57, 43, 0.35);
+    border-radius: 999px;
+    color: #9e2a23;
+    background: rgba(255, 255, 255, 0.92);
+    box-shadow: 0 1px 3px rgba(16, 38, 62, 0.12);
+    font-size: 9px;
+    font-weight: 700;
+    line-height: 1.4;
+    white-space: nowrap;
+    transform: translate(-50%, -50%);
+}
+
+.cc-parallel-tag.is-selected {
+    border-color: #1f618d;
+    color: #fff;
+    background: #2874a6;
+}
+
+.cc-parallel-tag .cc-zone-pill {
+    padding: 0 4px;
+    border-radius: 999px;
+    color: #fff;
+    background: #10263e;
+    font-size: 8px;
+    font-weight: 700;
+    letter-spacing: 0.3px;
+}
+
+.cc-parallel-tag.is-selected .cc-zone-pill {
+    color: #10263e;
+    background: #fff;
+}
+
 .map-attribution-note {
     margin: 8px 0 0;
     color: #8a96a2;
     font-size: 9px;
+}
+
+.map-attribution-note a {
+    color: var(--blue);
+    text-decoration: none;
+}
+
+.map-attribution-note a:hover {
+    text-decoration: underline;
 }
 
 .page-footer {

@@ -33,6 +33,7 @@ const elements = {
     copyButton: document.getElementById("copy-button"),
     exportJson: document.getElementById("export-json"),
     exportCsv: document.getElementById("export-csv"),
+    toggleCcGuides: document.getElementById("toggle-cc-guides"),
     mapMessage: document.getElementById("map-message"),
     toast: document.getElementById("toast")
 };
@@ -40,6 +41,10 @@ const elements = {
 const OUTSIDE_FRANCE_MESSAGE = "The CC42–CC50 Lambert systems cover metropolitan France only. Use the appropriate projected CRS for overseas territories.";
 const MAX_LOCATION_ACCURACY_METERS = 5000;
 const PROJECTION_API_URL = document.querySelector('meta[name="cc-finder-api-url"]')?.content || "/api/optimize";
+const CC_GUIDE_WEST = -5.5;
+const CC_GUIDE_EAST = 10.0;
+const CC_GUIDE_LABEL_LON = 9.15;
+const CC_GUIDE_PARALLELS = [41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51];
 let currentResult = null;
 let requestId = 0;
 let toastTimer;
@@ -47,6 +52,9 @@ let locationWatchId = null;
 let locationWatchTimer = null;
 let map;
 let marker;
+let ccGuideLayer = null;
+let activeZoneLayer = null;
+let ccGuidesVisible = true;
 
 function showMapMessage(message) {
     elements.mapMessage.textContent = message;
@@ -133,8 +141,92 @@ function setActiveTab(tabName, focus = false) {
     }
 }
 
+function clearActiveZoneOverlay() {
+    if (activeZoneLayer) {
+        activeZoneLayer.clearLayers();
+    }
+    if (ccGuideLayer) {
+        renderCcGuideLayer(null);
+    }
+}
+
+function renderCcGuideLayer(selectedParallel = null) {
+    if (!map || typeof L === "undefined") return;
+    if (!ccGuideLayer) {
+        ccGuideLayer = L.layerGroup();
+    } else {
+        ccGuideLayer.clearLayers();
+    }
+
+    for (const latitude of CC_GUIDE_PARALLELS) {
+        const isZoneCenter = latitude >= 42 && latitude <= 50;
+        const isSelected = selectedParallel === latitude;
+        const zoneNumber = latitude - 41;
+
+        L.polyline(
+            [[latitude, CC_GUIDE_WEST], [latitude, CC_GUIDE_EAST]],
+            {
+                color: isSelected ? "#2874a6" : "#c0392b",
+                weight: isSelected ? 2.2 : (isZoneCenter ? 1.3 : 1.1),
+                opacity: isSelected ? 0.9 : 0.65,
+                dashArray: isZoneCenter ? null : "4 4",
+                interactive: false
+            }
+        ).addTo(ccGuideLayer);
+
+        const labelHtml = isZoneCenter
+            ? `<div class="cc-parallel-tag${isSelected ? " is-selected" : ""}"><span>${latitude}° N</span><span class="cc-zone-pill">CC${latitude} · Z${zoneNumber}</span></div>`
+            : `<div class="cc-parallel-tag"><span>${latitude}° N</span></div>`;
+
+        L.marker([latitude, CC_GUIDE_LABEL_LON], {
+            interactive: false,
+            keyboard: false,
+            icon: L.divIcon({
+                className: "cc-parallel-icon",
+                html: labelHtml,
+                iconSize: [0, 0]
+            })
+        }).addTo(ccGuideLayer);
+    }
+
+    if (ccGuidesVisible && !map.hasLayer(ccGuideLayer)) {
+        ccGuideLayer.addTo(map);
+    }
+}
+
+function updateActiveZoneOverlay(result) {
+    if (!map || typeof L === "undefined") return;
+    if (!activeZoneLayer) {
+        activeZoneLayer = L.layerGroup().addTo(map);
+    } else {
+        activeZoneLayer.clearLayers();
+    }
+
+    const area = result.selected_candidate?.area_of_use;
+    if (area) {
+        L.rectangle(
+            [
+                [area.south_latitude, area.west_longitude],
+                [area.north_latitude, area.east_longitude]
+            ],
+            {
+                color: "#2874a6",
+                weight: 1.5,
+                opacity: 0.75,
+                dashArray: "6 4",
+                fillColor: "#2874a6",
+                fillOpacity: 0.1,
+                interactive: false
+            }
+        ).addTo(activeZoneLayer);
+    }
+
+    renderCcGuideLayer(result.parallel_origin);
+}
+
 function clearResult() {
     currentResult = null;
+    clearActiveZoneOverlay();
     elements.emptyResult.hidden = false;
     elements.resultContent.hidden = true;
     elements.boundaryNotice.hidden = true;
@@ -195,6 +287,7 @@ function renderResult(result) {
     elements.comparePanel.hidden = true;
     elements.compareButton.hidden = candidates.length < 2;
     elements.compareButton.setAttribute("aria-expanded", "false");
+    updateActiveZoneOverlay(result);
 }
 
 async function selectLocation({ latitude, longitude, inputType, address = "", accuracy = null }) {
@@ -587,6 +680,20 @@ if (typeof L === "undefined") {
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
     }).addTo(map);
     L.control.scale({ imperial: false, position: "bottomright" }).addTo(map);
+    activeZoneLayer = L.layerGroup().addTo(map);
+    renderCcGuideLayer(null);
+    if (elements.toggleCcGuides) {
+        elements.toggleCcGuides.addEventListener("click", () => {
+            ccGuidesVisible = !ccGuidesVisible;
+            elements.toggleCcGuides.classList.toggle("is-active", ccGuidesVisible);
+            elements.toggleCcGuides.setAttribute("aria-pressed", String(ccGuidesVisible));
+            if (ccGuidesVisible) {
+                ccGuideLayer?.addTo(map);
+            } else if (ccGuideLayer) {
+                map.removeLayer(ccGuideLayer);
+            }
+        });
+    }
     map.on("click", ({ latlng }) => {
         setActiveTab("map");
         selectLocation({ latitude: latlng.lat, longitude: latlng.lng, inputType: "map" });
